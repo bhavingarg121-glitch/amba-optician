@@ -3,7 +3,8 @@ import { getCurrentSession } from "@/lib/auth/session";
 import { getDemoDb } from "@/lib/db/demo-store";
 import { retrieveRagContext } from "@/lib/ai/rag";
 import { generateRagWhatsAppReply } from "@/lib/ai/llm";
-import { getActiveLlmProviderName, getServerEnv } from "@/lib/env";
+import { getActiveLlmProviderName, getServerEnv, isProductionEnv, isSupabaseConfigured } from "@/lib/env";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 
 export async function GET() {
   const session = await getCurrentSession();
@@ -24,6 +25,21 @@ export async function POST(request: Request) {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(`ai:${session.id}`, 30, 60 * 1000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "AI rate limit exceeded. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
+  if (isProductionEnv() && !isSupabaseConfigured()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
   }
 
   try {

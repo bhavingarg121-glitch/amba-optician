@@ -3,6 +3,7 @@ import { loginSchema } from "@/lib/validation/schemas";
 import { setSessionCookie } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
 import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { UserRole } from "@/types/domain";
@@ -15,6 +16,15 @@ const DEMO_PASSWORDS: Record<string, string> = {
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`login:${ip}`, 10, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please try again later." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {

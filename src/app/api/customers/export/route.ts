@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb } from "@/lib/db/demo-store";
+import { listCustomersFromDb } from "@/lib/db/supabase-repo";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { sanitizeCsvCell } from "@/lib/utils";
 
 export async function GET() {
@@ -15,7 +17,18 @@ export async function GET() {
     );
   }
 
-  const db = getDemoDb();
+  let customers;
+  if (isSupabaseConfigured()) {
+    customers = await listCustomersFromDb(session.storeId, {});
+  } else if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  } else {
+    customers = getDemoDb().customers;
+  }
+
   const headers = [
     "Customer Code",
     "Full Name",
@@ -30,7 +43,7 @@ export async function GET() {
     "Last Purchase Date",
   ];
 
-  const rows = db.customers.map((c) =>
+  const rows = customers.map((c) =>
     [
       sanitizeCsvCell(c.customerCode),
       sanitizeCsvCell(c.fullName),
