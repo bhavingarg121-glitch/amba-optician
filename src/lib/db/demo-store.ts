@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import type {
   AppNotification,
@@ -43,7 +44,9 @@ export interface DemoDatabase {
 }
 
 const STORE_ID = "11111111-1111-4111-8111-111111111111";
-const DB_FILE = path.join(process.cwd(), ".amba-demo-store.json");
+const DB_FILE = process.env.VERCEL
+  ? path.join(os.tmpdir(), ".amba-demo-store.json")
+  : path.join(process.cwd(), ".amba-demo-store.json");
 
 function isoDaysAgo(days: number): string {
   return new Date(Date.now() - days * 86400000).toISOString();
