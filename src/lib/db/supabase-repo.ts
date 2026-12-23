@@ -3,6 +3,7 @@ import { normalizePhone } from "@/lib/utils";
 import type { Customer, Purchase } from "@/types/domain";
 
 export function getSupabaseAdminOrThrow() {
+
   const admin = createSupabaseAdminClient();
   if (!admin) {
     throw new Error("Supabase admin client is not configured");
