@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerEnv } from "@/lib/env";
+import { getServerEnv, isProductionEnv } from "@/lib/env";
 import { verifyMetaWebhookSignature } from "@/lib/whatsapp/provider";
 import { handleInboundWhatsAppMessage } from "@/lib/automation/engine";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
@@ -39,6 +39,13 @@ export async function POST(request: Request) {
   const env = getServerEnv();
   const rawBody = await request.text();
   const signature = request.headers.get("x-hub-signature-256");
+
+  if (isProductionEnv() && !env.whatsappAppSecret) {
+    return NextResponse.json(
+      { error: "WHATSAPP_APP_SECRET is not configured" },
+      { status: 503 }
+    );
+  }
 
   if (env.whatsappAppSecret) {
     const valid = verifyMetaWebhookSignature(

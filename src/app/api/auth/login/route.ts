@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { loginSchema } from "@/lib/validation/schemas";
 import { setSessionCookie } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
-import { isSupabaseConfigured } from "@/lib/env";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type { UserRole } from "@/types/domain";
 
 const DEMO_PASSWORDS: Record<string, string> = {
   "owner@ambaoptician.in": "AmbaOwner@2026",
@@ -27,15 +29,65 @@ export async function POST(request: Request) {
 
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
-      if (supabase) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) {
-          return NextResponse.json({ error: error.message }, { status: 401 });
-        }
+      const admin = createSupabaseAdminClient();
+      if (!supabase || !admin) {
+        return NextResponse.json(
+          { error: "Authentication service is not configured" },
+          { status: 503 }
+        );
       }
+
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 401 });
+      }
+
+      const { data: staff, error: staffErr } = await admin
+        .from("staff_members")
+        .select("id, store_id, email, full_name, role, can_view_prescriptions, is_active")
+        .eq("email", email)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (staffErr || !staff) {
+        return NextResponse.json(
+          { error: "No active staff profile found for this account" },
+          { status: 403 }
+        );
+      }
+
+      await admin
+        .from("staff_members")
+        .update({ last_login_at: new Date().toISOString() })
+        .eq("id", staff.id);
+
+      await setSessionCookie({
+        id: staff.id,
+        storeId: staff.store_id,
+        email: staff.email,
+        fullName: staff.full_name,
+        role: staff.role as UserRole,
+        canViewPrescriptions: Boolean(staff.can_view_prescriptions),
+      });
+
+      return NextResponse.json({
+        user: {
+          id: staff.id,
+          email: staff.email,
+          fullName: staff.full_name,
+          role: staff.role,
+        },
+      });
+    }
+
+    if (isProductionEnv()) {
+      return NextResponse.json(
+        { error: "Database authentication is not configured for production" },
+        { status: 503 }
+      );
     }
 
     const db = getDemoDb();

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  getCustomerDetailFromDb,
+  updateCustomerInDb,
+} from "@/lib/db/supabase-repo";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { generateId, normalizePhone } from "@/lib/utils";
 
 export async function GET(
@@ -13,13 +18,35 @@ export async function GET(
   }
 
   const { id } = await context.params;
+  const canSeeRx = PERMISSIONS.viewPrescriptions(session);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const detail = await getCustomerDetailFromDb(session.storeId, id, canSeeRx);
+      if (!detail) {
+        return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      }
+      return NextResponse.json(detail);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Database query failed" },
+        { status: 500 }
+      );
+    }
+  }
+
+  if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  }
+
   const db = getDemoDb();
   const customer = db.customers.find((c) => c.id === id);
   if (!customer) {
     return NextResponse.json({ error: "Customer not found" }, { status: 404 });
   }
-
-  const canSeeRx = PERMISSIONS.viewPrescriptions(session);
   const purchases = db.purchases
     .filter((p) => p.customerId === id)
     .map((p) => ({
@@ -56,6 +83,34 @@ export async function PATCH(
 
   const { id } = await context.params;
   const body = await request.json();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const updated = await updateCustomerInDb(
+        session.storeId,
+        session.id,
+        id,
+        body as Record<string, unknown>
+      );
+      if (!updated) {
+        return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+      }
+      return NextResponse.json({ customer: updated });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Database update failed" },
+        { status: 500 }
+      );
+    }
+  }
+
+  if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  }
+
   const db = getDemoDb();
   const customer = db.customers.find((c) => c.id === id);
   if (!customer) {

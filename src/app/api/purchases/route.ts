@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  createPurchaseInDb,
+  listPurchasesFromDb,
+} from "@/lib/db/supabase-repo";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { purchaseCreateSchema } from "@/lib/validation/schemas";
 import { generateId } from "@/lib/utils";
 import { enqueueAutomationJobsForEvent } from "@/lib/automation/engine";
@@ -12,8 +17,28 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const db = getDemoDb();
   const canSeeRx = PERMISSIONS.viewPrescriptions(session);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const purchases = await listPurchasesFromDb(session.storeId, canSeeRx);
+      return NextResponse.json({ purchases });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Database query failed" },
+        { status: 500 }
+      );
+    }
+  }
+
+  if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  }
+
+  const db = getDemoDb();
 
   const purchases = db.purchases
     .map((p) => {
@@ -47,6 +72,28 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid purchase data" },
         { status: 400 }
+      );
+    }
+
+    if (isSupabaseConfigured()) {
+      const result = await createPurchaseInDb(
+        session.storeId,
+        session.id,
+        parsed.data
+      );
+      if ("error" in result) {
+        return NextResponse.json(
+          { error: result.error },
+          { status: result.status }
+        );
+      }
+      return NextResponse.json({ purchase: result.purchase }, { status: 201 });
+    }
+
+    if (isProductionEnv()) {
+      return NextResponse.json(
+        { error: "Database is not configured for production" },
+        { status: 503 }
       );
     }
 
