@@ -288,6 +288,9 @@ export class MetaWhatsAppCloudProvider implements WhatsAppProvider {
 }
 
 export function getWhatsAppProvider(forceTestMode?: boolean): WhatsAppProvider {
+  if (process.env.NODE_ENV === "production") {
+    return new MetaWhatsAppCloudProvider();
+  }
   if (forceTestMode || !isWhatsAppConfigured()) {
     return new MockWhatsAppProvider();
   }

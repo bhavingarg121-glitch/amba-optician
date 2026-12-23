@@ -70,25 +70,39 @@ export async function GET() {
     (j) => j.status === "failed" || j.status === "dead_letter"
   );
 
-  // Build 6-month chart series from actual store records + monthly baseline
-  const months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const customerGrowth = months.map((month, idx) => ({
-    month,
-    total: Math.max(1, Math.round((activeCustomers.length * (idx + 2)) / 7)),
-    newCustomers: idx === 5 ? newThisMonth : Math.max(1, (idx % 3) + 1),
+  // Build last 6 calendar months strictly from actual store records (no synthetic baselines)
+  const monthBuckets = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
+    return {
+      year: d.getFullYear(),
+      monthIdx: d.getMonth(),
+      month: d.toLocaleString("en-IN", { month: "short" }),
+      endOfMonth: new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999),
+    };
+  });
+
+  const customerGrowth = monthBuckets.map((b) => ({
+    month: b.month,
+    total: activeCustomers.filter(
+      (c) => new Date(c.registrationDate) <= b.endOfMonth
+    ).length,
+    newCustomers: activeCustomers.filter((c) => {
+      const d = new Date(c.registrationDate);
+      return d.getFullYear() === b.year && d.getMonth() === b.monthIdx;
+    }).length,
   }));
 
-  const monthlyPurchases = months.map((month, idx) => ({
-    month,
-    purchases:
-      idx === 5
-        ? db.purchases.length
-        : Math.max(1, Math.round((db.purchases.length * (idx + 1)) / 4)),
-    revenue:
-      idx === 5
-        ? db.purchases.reduce((acc, p) => acc + p.totalAmount, 0)
-        : (idx + 2) * 4800,
-  }));
+  const monthlyPurchases = monthBuckets.map((b) => {
+    const inMonth = db.purchases.filter((p) => {
+      const d = new Date(p.purchaseDate);
+      return d.getFullYear() === b.year && d.getMonth() === b.monthIdx;
+    });
+    return {
+      month: b.month,
+      purchases: inMonth.length,
+      revenue: inMonth.reduce((acc, p) => acc + p.totalAmount, 0),
+    };
+  });
 
   const newVsReturning = [
     { name: "New Customers", value: activeCustomers.filter((c) => c.totalPurchases <= 1).length },
@@ -103,19 +117,40 @@ export async function GET() {
     replies: c.metrics.replies,
   }));
 
-  const engagementSeries = months.map((month, idx) => ({
-    month,
-    outbound: idx === 5 ? outboundMessages.length : idx + 3,
-    replies: idx === 5 ? recentReplies.length : (idx % 2) + 1,
+  const engagementSeries = monthBuckets.map((b) => ({
+    month: b.month,
+    outbound: db.messages.filter((m) => {
+      const d = new Date(m.sentAt);
+      return (
+        m.direction === "outbound" &&
+        d.getFullYear() === b.year &&
+        d.getMonth() === b.monthIdx
+      );
+    }).length,
+    replies: db.messages.filter((m) => {
+      const d = new Date(m.sentAt);
+      return (
+        m.direction === "inbound" &&
+        d.getFullYear() === b.year &&
+        d.getMonth() === b.monthIdx
+      );
+    }).length,
   }));
 
-  const retentionTrends = months.map((month, idx) => ({
-    month,
-    retentionRate: Math.min(
-      95,
-      62 + idx * 4 + (repeatCustomers > 0 ? 5 : 0)
-    ),
-  }));
+  const retentionTrends = monthBuckets.map((b) => {
+    const registeredByMonth = activeCustomers.filter(
+      (c) => new Date(c.registrationDate) <= b.endOfMonth
+    );
+    const repeatByMonth = registeredByMonth.filter((c) => c.totalPurchases >= 2);
+    const rate =
+      registeredByMonth.length > 0
+        ? Math.round((repeatByMonth.length / registeredByMonth.length) * 100)
+        : 0;
+    return {
+      month: b.month,
+      retentionRate: rate,
+    };
+  });
 
   const inactiveCount = activeCustomers.filter(
     (c) =>

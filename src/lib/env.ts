@@ -1,11 +1,19 @@
+export function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
 export function getServerEnv() {
+  const isProd = isProductionEnv();
   return {
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
     supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
     supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
     sessionSecret:
-      process.env.SESSION_SECRET ?? "amba-optician-local-dev-secret-2026",
-    cronSecret: process.env.CRON_SECRET ?? "amba-optician-cron-secret-2026",
+      process.env.SESSION_SECRET ??
+      (isProd ? "" : "amba-optician-local-dev-secret-2026"),
+    cronSecret:
+      process.env.CRON_SECRET ??
+      (isProd ? "" : "amba-optician-cron-secret-2026"),
     whatsappApiVersion: process.env.WHATSAPP_API_VERSION ?? "v21.0",
     whatsappBusinessAccountId:
       process.env.WHATSAPP_BUSINESS_ACCOUNT_ID ?? "",
