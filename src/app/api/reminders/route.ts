@@ -1,12 +1,24 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  createReminderTaskInDb,
+  listRemindersFromDb,
+} from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { generateId } from "@/lib/utils";
 
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (isSupabaseConfigured()) {
+    return NextResponse.json(await listRemindersFromDb(session.storeId));
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();
@@ -49,6 +61,18 @@ export async function POST(request: Request) {
       { error: "Customer, title, and due date are required" },
       { status: 400 }
     );
+  }
+
+  if (isSupabaseConfigured()) {
+    const task = await createReminderTaskInDb(session.storeId, session.id, {
+      customerId: body.customerId,
+      title: body.title,
+      dueDate: body.dueDate,
+    });
+    return NextResponse.json({ task }, { status: 201 });
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();

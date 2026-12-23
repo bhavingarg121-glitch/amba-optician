@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getDemoDb } from "@/lib/db/demo-store";
+import { evaluateSegmentInDb } from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { evaluateSegment, PREDEFINED_SEGMENTS } from "@/lib/segmentation/engine";
 import type { CustomSegmentDefinition } from "@/types/domain";
 
@@ -23,6 +25,20 @@ export async function POST(request: Request) {
     customSegment?: CustomSegmentDefinition | null;
     requireMarketingConsent?: boolean;
   };
+
+  if (isSupabaseConfigured()) {
+    return NextResponse.json(
+      await evaluateSegmentInDb(
+        session.storeId,
+        body.segmentId ?? "all_opted_in",
+        body.customSegment ?? null,
+        body.requireMarketingConsent ?? true
+      )
+    );
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
+  }
 
   const db = getDemoDb();
   const result = evaluateSegment({

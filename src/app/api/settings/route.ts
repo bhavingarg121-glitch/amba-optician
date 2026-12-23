@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  getSettingsFromDb,
+  updateSettingsInDb,
+} from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { getWhatsAppProvider } from "@/lib/whatsapp/provider";
 import { generateId } from "@/lib/utils";
 
@@ -8,6 +13,13 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (isSupabaseConfigured()) {
+    return NextResponse.json(await getSettingsFromDb(session.storeId));
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();
@@ -31,6 +43,14 @@ export async function PATCH(request: Request) {
   }
 
   const body = await request.json();
+  if (isSupabaseConfigured()) {
+    return NextResponse.json(
+      await updateSettingsInDb(session.storeId, session.id, body as Record<string, unknown>)
+    );
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
+  }
   const db = getDemoDb();
   const now = new Date().toISOString();
 

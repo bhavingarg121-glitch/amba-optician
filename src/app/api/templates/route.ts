@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  createTemplateInDb,
+  listTemplatesFromDb,
+} from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { generateId } from "@/lib/utils";
 
 export async function GET() {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (isSupabaseConfigured()) {
+    return NextResponse.json({ templates: await listTemplatesFromDb(session.storeId) });
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
   const db = getDemoDb();
   return NextResponse.json({ templates: db.templates });
@@ -36,6 +47,18 @@ export async function POST(request: Request) {
       { error: "Template name and body text are required" },
       { status: 400 }
     );
+  }
+
+  if (isSupabaseConfigured()) {
+    const template = await createTemplateInDb(session.storeId, {
+      ...body,
+      name: body.name,
+      bodyText: body.bodyText,
+    });
+    return NextResponse.json({ template }, { status: 201 });
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();

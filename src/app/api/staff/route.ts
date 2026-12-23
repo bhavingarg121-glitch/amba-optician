@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  createStaffInDb,
+  listStaffFromDb,
+} from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { staffCreateSchema } from "@/lib/validation/schemas";
 import { generateId, normalizePhone } from "@/lib/utils";
 
@@ -8,6 +13,12 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (isSupabaseConfigured()) {
+    return NextResponse.json({ staff: await listStaffFromDb(session.storeId) });
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
   const db = getDemoDb();
   return NextResponse.json({ staff: db.staff });
@@ -32,6 +43,17 @@ export async function POST(request: Request) {
       { error: parsed.error.issues[0]?.message ?? "Invalid staff details" },
       { status: 400 }
     );
+  }
+
+  if (isSupabaseConfigured()) {
+    const res = await createStaffInDb(session.storeId, session.id, parsed.data);
+    if ("error" in res) {
+      return NextResponse.json({ error: res.error }, { status: res.status });
+    }
+    return NextResponse.json({ member: res.member }, { status: 201 });
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();

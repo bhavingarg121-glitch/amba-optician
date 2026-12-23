@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession, PERMISSIONS } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  createAutomationInDb,
+  listAutomationsFromDb,
+} from "@/lib/db/supabase-ops-extra";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { automationRuleCreateSchema } from "@/lib/validation/schemas";
 import { generateId } from "@/lib/utils";
 import type { AutomationRule } from "@/types/domain";
@@ -9,6 +14,13 @@ export async function GET() {
   const session = await getCurrentSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (isSupabaseConfigured()) {
+    return NextResponse.json(await listAutomationsFromDb(session.storeId));
+  }
+  if (isProductionEnv()) {
+    return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
   }
 
   const db = getDemoDb();
@@ -39,6 +51,14 @@ export async function POST(request: Request) {
         { error: parsed.error.issues[0]?.message ?? "Invalid rule" },
         { status: 400 }
       );
+    }
+
+    if (isSupabaseConfigured()) {
+      const rule = await createAutomationInDb(session.storeId, session.id, parsed.data);
+      return NextResponse.json({ rule }, { status: 201 });
+    }
+    if (isProductionEnv()) {
+      return NextResponse.json({ error: "Database is not configured for production" }, { status: 503 });
     }
 
     const db = getDemoDb();
