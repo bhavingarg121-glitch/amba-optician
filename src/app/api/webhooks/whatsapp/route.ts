@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getServerEnv, isProductionEnv } from "@/lib/env";
+import { getServerEnv, isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { verifyMetaWebhookSignature } from "@/lib/whatsapp/provider";
+import { handleSupabaseWebhookPayload } from "@/lib/db/supabase-ops";
 import { handleInboundWhatsAppMessage } from "@/lib/automation/engine";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
 import { emitRealtimeEvent } from "@/lib/realtime/events";
@@ -78,6 +79,18 @@ export async function POST(request: Request) {
         }>;
       }>;
     };
+
+    if (isSupabaseConfigured()) {
+      const result = await handleSupabaseWebhookPayload(payload);
+      return NextResponse.json(result);
+    }
+
+    if (isProductionEnv()) {
+      return NextResponse.json(
+        { error: "Database is not configured for production" },
+        { status: 503 }
+      );
+    }
 
     const db = getDemoDb();
 

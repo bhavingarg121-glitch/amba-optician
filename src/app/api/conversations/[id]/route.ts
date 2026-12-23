@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getDemoDb, saveDemoDb } from "@/lib/db/demo-store";
+import {
+  getConversationDetailFromDb,
+  sendConversationActionInDb,
+} from "@/lib/db/supabase-ops";
+import { isProductionEnv, isSupabaseConfigured } from "@/lib/env";
 import { getWhatsAppProvider } from "@/lib/whatsapp/provider";
 import { handleInboundWhatsAppMessage } from "@/lib/automation/engine";
 import { emitRealtimeEvent } from "@/lib/realtime/events";
@@ -16,6 +21,32 @@ export async function GET(
   }
 
   const { id } = await context.params;
+
+  if (isSupabaseConfigured()) {
+    try {
+      const detail = await getConversationDetailFromDb(session.storeId, id);
+      if (!detail) {
+        return NextResponse.json(
+          { error: "Conversation not found" },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json(detail);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Database query failed" },
+        { status: 500 }
+      );
+    }
+  }
+
+  if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  }
+
   const db = getDemoDb();
   const conversation = db.conversations.find((c) => c.id === id);
   if (!conversation) {
@@ -64,6 +95,40 @@ export async function POST(
     assignedStaffId?: string;
     status?: "open" | "resolved";
   };
+
+  if (isSupabaseConfigured()) {
+    if (body.mode === "simulate_inbound") {
+      return NextResponse.json(
+        { error: "Simulated inbound messages are disabled when connected to Supabase" },
+        { status: 403 }
+      );
+    }
+    const result = await sendConversationActionInDb(
+      session.storeId,
+      session.id,
+      id,
+      {
+        mode: body.mode,
+        text: body.text,
+        assignedStaffId: body.assignedStaffId,
+        status: body.status,
+      }
+    );
+    if ("error" in result) {
+      return NextResponse.json(
+        { error: result.error, message: result.message },
+        { status: result.status }
+      );
+    }
+    return NextResponse.json(result);
+  }
+
+  if (isProductionEnv()) {
+    return NextResponse.json(
+      { error: "Database is not configured for production" },
+      { status: 503 }
+    );
+  }
 
   const db = getDemoDb();
   const conversation = db.conversations.find((c) => c.id === id);
